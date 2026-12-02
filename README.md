@@ -47,6 +47,19 @@ curl --fail http://127.0.0.1:18305/api/auth/login \
 审批通过后，`GET /api/runs/{id}/release/donor-bench-dispatch?capacity=5` 生成本班次计划。
 容量接受 0–500 的整数。容量为 0 时交接项为空，同时保留本批的需求摘要。下游可用返回的输入 SHA-256 定位源批次。
 
+## 班次风险预算派单
+
+发布记录带留出实测 Platt 校准得到的 `calibrated_donor_probability`，误拆概率取 `1 - 校准概率`。拆件班按班次上限发单：已拆伞与未退待拆伞的误拆概率之和不得超过 `risk_cap`。
+
+1. `POST /api/runs/{run_id}/shifts` 开班次：`risk_cap` 为本班误拆概率上限（0–100），`demands` 按规格列出待补需求数。可带 `Idempotency-Key`，同键同参复用同一班次。
+2. `POST /api/shifts/{id}/dispatches` 在剩余预算内发单，按每件需求占用的误拆风险从低到高贪心选配，每个需求只配一次；必须带 `Idempotency-Key`，重试返回首次结果，不重复占用。
+3. `POST /api/shifts/{id}/measurements` 录入晚到的量尺读数。占用中的订单按新读数重算误拆概率；总和超限时班次转为 `halted`，停发新单并把未开拆的订单置为 `paused`。`halted` 为终态，恢复发单需另开班次。
+4. `POST /api/shifts/{id}/dismantles` 工位确认开拆；已拆伞照常占额。
+5. `POST /api/shifts/{id}/returns` 工位确认退单（必须带 `Idempotency-Key`）。只有确认退单才腾出名额和已配需求；已拆订单退单仍占额、不释放需求。
+6. `GET /api/shifts/{id}` 查看占用、需求余量和订单状态。各结果的 `pending_return_ids` 标出待退旧单。
+
+派单、退单、量尺和开拆写接口需要 analyst 角色并受请求配额限制。
+
 ### 拆件工位派单
 
 早班从 `baiyu-umbrella-intakes-U14.csv` 汇入已经进入修理处置阶段的雨具检查记录。伞骨破损与可替换条数、扣件匹配程度和铰链间隙参与拟合。待办行的 `was_donor` 填零，每种历史结果至少十条。
@@ -71,7 +84,7 @@ Logistic 模型同时拟合剩余断骨与低扣件匹配程度的交互项。�
 | `observed` | 0–1 |
 | `was_donor` | 0–1 |
 
-调优字段为 `donor_threshold`。可查阅 `backend/src/domain/algorithm.py` 中的拟合、指标和导出字段。`fixture.py` 固定模拟数据随机种子，作业保存输入哈希及算法参数。演示数据用于验证代码和交接流程，门槛为该模拟团队的验收设置。
+调优字段为 `donor_threshold`。可查阅 `backend/src/domain/algorithm.py` 中的拟合、指标和导出字段。留出集实测同时用于 Platt 校准，交付记录带 `calibrated_donor_probability`，指标含 `holdout_donor_brier_calibrated`；`scorer` 随报告保存，供晚到的量尺读数重算校准概率。`fixture.py` 固定模拟数据随机种子，作业保存输入哈希及算法参数。演示数据用于验证代码和交接流程，门槛为该模拟团队的验收设置。
 
 ## 源码
 

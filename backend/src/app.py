@@ -13,7 +13,7 @@ from src.enums import Role
 from src.errors import configure_errors
 from src.middleware import limit_body, request_context
 from src.models import audit
-from src.routes import auth, datasets, reviews, runs
+from src.routes import auth, datasets, reviews, runs, shifts
 from src.security import require
 
 
@@ -39,7 +39,7 @@ app = FastAPI(title=contract.TITLE, description=contract.WORKFLOW, version="1.0.
 configure_errors(app)
 app.middleware("http")(limit_body)
 app.middleware("http")(request_context)
-for router in (auth.router, datasets.router, runs.router, reviews.router):
+for router in (auth.router, datasets.router, runs.router, reviews.router, shifts.router):
     app.include_router(router, prefix="/api")
 
 
@@ -60,6 +60,13 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE, "handoff_route": "/api/runs/{run_id}/release/donor-bench-dispatch",
+        "shift_dispatch": {
+            "open": "/api/runs/{run_id}/shifts", "detail": "/api/shifts/{shift_id}",
+            "dispatch": "/api/shifts/{shift_id}/dispatches",
+            "measurements": "/api/shifts/{shift_id}/measurements",
+            "dismantles": "/api/shifts/{shift_id}/dismantles",
+            "returns": "/api/shifts/{shift_id}/returns",
+        },
     }
 
 
